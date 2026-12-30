@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>ひま人王2027｜接続テスト</title>
+<style>
+:root{font-family:system-ui,-apple-system,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;background:#f4f7fb;color:#172235;line-height:1.65}
+*{box-sizing:border-box}body{margin:0}main{max-width:690px;margin:auto;padding:24px 16px 64px}h1{font-size:clamp(24px,6vw,31px);line-height:1.3;margin:7px 0 5px}h2{font-size:18px;margin:0 0 9px}.desc{color:#536479}.header{margin-bottom:22px}.tag{display:inline-block;background:#e5edfb;color:#29487e;border-radius:30px;font-size:12px;font-weight:700;padding:4px 10px}.card{background:white;border:1px solid #d9e1eb;border-radius:16px;padding:18px;margin:14px 0;box-shadow:0 3px 9px #263f6108}.hint{color:#5a6c7c;font-size:13px;margin:6px 0 0}.warn{border-left:4px solid #e5a349;background:#fff8eb;padding:12px;border-radius:7px;font-size:13px}.row{display:flex;gap:9px;align-items:center}.row>*{min-width:0}.grow{flex:1}label{font-size:13px;font-weight:700;display:block;margin:12px 0 5px}input{width:100%;min-height:44px;border:1px solid #bcc8d8;border-radius:9px;padding:10px;font-size:16px}button{touch-action:manipulation;cursor:pointer;background:#2255ac;border:0;border-radius:10px;color:white;font-size:15px;font-weight:700;padding:12px 14px;min-height:45px}button.secondary{background:#e9f0fa;color:#1a3a68}button:disabled{opacity:.45;cursor:not-allowed}button.block{width:100%;margin-top:12px}.log{background:#122134;color:#ebf3ff;padding:13px;border-radius:10px;min-height:82px;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}.ok{color:#0a8059}.err{color:#a62020}.muted{color:#66788d}table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:8px;border-bottom:1px solid #e6ebf2}td.num{text-align:right;font-variant-numeric:tabular-nums}.tiny{font-size:12px}.hidden{display:none}.status{font-weight:700;font-size:13px}
+</style>
+</head>
+<body><main>
+<div class="header"><span class="tag">正月ひま人王選手権2027</span><h1>Supabase 接続テスト</h1><p class="desc">Xiaomiタブレットから「匿名ログイン → 名前登録 → 得点保存 → 共有順位」の順に確認します。ゲーム本体ではなく、準備用のページです。</p></div>
+<div class="warn"><strong>安全のために</strong>：入力するのは Project URL と <code>sb_publishable_</code> で始まる公開用キーだけです。<strong>sb_secret_、service_role、DBパスワードは入力しないでください。</strong><br>※このテストページは本番公開前にGitHubから削除します。</div>
+<section class="card"><h2>① 接続情報を入力</h2>
+<label for="url">Project URL</label><input id="url" type="url" inputmode="url" spellcheck="false" autocomplete="off" placeholder="https://xxxxxxxx.supabase.co" />
+<label for="pubkey">Publishable key</label><input id="pubkey" type="text" spellcheck="false" autocomplete="off" placeholder="sb_publishable_..." />
+<p class="hint">入力値はこのタブレットのブラウザに保存します。GitHubのHTMLファイルには書き込みません。</p>
+<button id="connect" class="block">接続して匿名ログインを確認</button>
+<p class="status" id="authStatus">未接続</p></section>
+<section class="card"><h2>② ニックネームを登録</h2><p class="hint">接続が成功してから進めてください。ニックネームは他の参加者にも表示されます。</p>
+<input id="nickname" type="text" maxlength="16" placeholder="例：テストたろう" />
+<button id="register" class="block" disabled>ニックネームを保存する</button></section>
+<section class="card"><h2>③ テスト得点を保存</h2>
+<p class="desc">1日目に<strong>123点</strong>を1回記録します。大会本番の得点ではなく、テスト用です。</p>
+<button id="submit" class="block" disabled>123点をテスト登録する</button></section>
+<section class="card"><h2>④ 全員のランキングを読み込む</h2>
+<button id="refresh" class="block secondary" disabled>ランキングを読み込む</button><p class="hint">登録したニックネームと1日目の得点が表示されれば、接続は成功です。</p><div id="rankout" class="muted tiny">まだ表示されていません。</div></section>
+<section class="card"><h2>操作ログ</h2><div id="log" class="log" role="status" aria-live="polite">まず①の2項目を入力してください。</div></section>
+<p class="hint">実行時はインターネット接続が必要です。接続に失敗した場合、表示されたエラーメッセージを教えてください（キーはスクリーンショットに写さないでください）。</p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const localKey='himajin2027-check-connection-v1';
+let client=null,authId=null,registered=false;
+function say(message,error=false){$('log').textContent+= '\n' + (error?'✖ ':'✓ ')+message; $('log').scrollTop=$('log').scrollHeight;}
+function working(btn,p){btn.disabled=p; btn.dataset.was=p?'1':'0';}
+function err(e){const msg=e?.message||String(e);say(msg,true);return msg}
+function reset(){registered=false;$('register').disabled=true;$('submit').disabled=true;$('refresh').disabled=true;}
+try{const previous=JSON.parse(localStorage.getItem(localKey)||'{}');$('url').value=previous.url||'';$('pubkey').value=previous.key||'';$('nickname').value=previous.nickname||'';}catch{}
+$('connect').addEventListener('click',async()=>{
+  reset();working($('connect'),true);$('authStatus').textContent='接続中…';$('log').textContent='接続処理を開始しました。';
+  try{
+    const url=$('url').value.trim().replace(/\/$/,'');const key=$('pubkey').value.trim();
+    if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url))throw Error('Project URLを確認してください（例：https://xxxx.supabase.co）。');
+    if(!key.startsWith('sb_publishable_'))throw Error('sb_publishable_ で始まる公開用キーだけを入力してください。');
+    if(!window.supabase?.createClient)throw Error('Supabase用プログラムを読み込めません。インターネット接続を確認してください。');
+    localStorage.setItem(localKey,JSON.stringify({url,key,nickname:$('nickname').value.trim()}));
+    client=window.supabase.createClient(url,key,{auth:{persistSession:true,autoRefreshToken:true}});
+    let {data:sessionData,error:sessionError}=await client.auth.getSession();if(sessionError)throw sessionError;
+    if(!sessionData.session){say('新しい匿名ユーザーを発行しています…');const r=await client.auth.signInAnonymously();if(r.error)throw r.error;}
+    const {data:userData,error:userError}=await client.auth.getUser();if(userError)throw userError;
+    authId=userData?.user?.id;if(!authId)throw Error('ユーザーIDを取得できません。');
+    $('authStatus').textContent='✅ 匿名ログイン成功'; $('authStatus').className='status ok';
+    say('匿名ログイン成功。ユーザーID末尾：'+authId.slice(-6));
+    $('register').disabled=false;$('refresh').disabled=false;
+  }catch(e){client=null;authId=null;$('authStatus').textContent='⚠️ 接続失敗';$('authStatus').className='status err';err(e)}
+  finally{working($('connect'),false)}
+});
+$('register').addEventListener('click',async()=>{
+ if(!client||!authId)return;const nickname=$('nickname').value.trim();
+ if(nickname.length<1||nickname.length>16){say('ニックネームは1〜16文字です。',true);return}
+ working($('register'),true);
+ try{const r=await client.rpc('himajin_register',{p_nickname:nickname});if(r.error)throw r.error;
+   registered=true;const old=JSON.parse(localStorage.getItem(localKey)||'{}');localStorage.setItem(localKey,JSON.stringify({...old,nickname}));
+   say('「'+nickname+'」を登録できました。');$('submit').disabled=false;}
+ catch(e){err(e)}finally{working($('register'),false)}
+});
+$('submit').addEventListener('click',async()=>{
+ if(!client||!registered)return;working($('submit'),true);
+ try{const id=crypto.randomUUID();const r=await client.rpc('himajin_submit_score',{p_day:1,p_score:123,p_attempt_id:id});if(r.error)throw r.error;
+ say('1日目に123点を保存しました。④でランキングを確認してください。');}
+ catch(e){err(e)}finally{working($('submit'),false)}
+});
+$('refresh').addEventListener('click',async()=>{
+ if(!client)return;working($('refresh'),true);
+ try{
+ const [pr,sc]=await Promise.all([client.from('himajin_players').select('id,nickname,joined_at'),client.from('himajin_scores').select('user_id,game_day,best_score,attempts')]);
+ if(pr.error)throw pr.error;if(sc.error)throw sc.error;
+ const names=new Map((pr.data||[]).map(x=>[x.id,x.nickname]));const rows=(sc.data||[]).filter(x=>x.game_day===1).map(x=>({...x,nickname:names.get(x.user_id)||'不明'})).sort((a,b)=>b.best_score-a.best_score);
+ const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ $('rankout').innerHTML=rows.length?'<table><thead><tr><th>順位</th><th>ニックネーム</th><th>最高点</th><th>回数</th></tr></thead><tbody>'+rows.map((x,i)=>'<tr><td>'+(i+1)+'</td><td>'+escape(x.nickname)+'</td><td class="num">'+x.best_score.toLocaleString()+'</td><td class="num">'+x.attempts+'</td></tr>').join('')+'</tbody></table>':'<p>まだ得点が登録されていません。</p>';
+ say('ランキングを取得しました（'+rows.length+'人）。');
+ }catch(e){err(e)}finally{working($('refresh'),false)}
+});
+</script></body></html>
